@@ -1,0 +1,19 @@
+name: race stacks
+on:
+  push:
+    branches: ['ci/race-rpa']
+permissions:
+  contents: read
+jobs:
+  race:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: 12fd612e1bf7a110b326539e220d58f4b21373fa, persist-credentials: false}
+      - uses: actions/setup-go@v5
+        with: {go-version: stable}
+      - run: |
+          GORACE="log_path=$PWD/../race halt_on_error=0" go test -race -v -count=3 -run '^TestChainRPASource$' . > ../out.log 2>&1 || true
+          grep -E '^(---|ok|FAIL)' ../out.log
+          cat ../race* | head -700
