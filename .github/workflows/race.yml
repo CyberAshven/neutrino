@@ -1,0 +1,46 @@
+name: race
+on:
+  push:
+    branches: ['ci/race']
+permissions:
+  contents: read
+jobs:
+  race:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: neutrino mempool feed, repo: CyberAshven/neutrino, ref: 8c01bb8ba4af2aba33677c06ff382daba0de2714, args: "-count=3 -run 'TestMempoolFeed|TestMempoolAnswer|TestMempoolCallback|TestMempoolInterval[A-EG-Z]|TestMempoolIntervalFeed|TestMempoolIntervalsKept|TestMempoolOurs|TestMempoolWatch|TestMempoolEntry|TestDeliverMempool|TestScriptFiltersKeepTxRelay|TestMempoolRequest|TestBanScore' ."}
+          - {name: neutrino mempool against a node, repo: CyberAshven/neutrino, ref: 8c01bb8ba4af2aba33677c06ff382daba0de2714, args: "-count=1 -run '^(TestMempoolIntervalFilters|TestMempoolFetchFloorRequiresMatch|TestMempoolScriptFilterRequest)$' ."}
+          - {name: neutrino rpa, repo: CyberAshven/neutrino, ref: 12fd612e1bf7a110b326539e220d58f4b21373fa, args: "-count=1 -run RPA ."}
+          - {name: wallet chain, repo: CyberAshven/bchwallet, ref: 9450396e4f601e937f0053288b3076be268c96a4, args: "-count=1 -tags rpctest ./chain"}
+          - {name: wallet bcmr, repo: CyberAshven/bchwallet, ref: 9450396e4f601e937f0053288b3076be268c96a4, args: "-count=1 ./bcmr"}
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {repository: "${{ matrix.repo }}", ref: "${{ matrix.ref }}", persist-credentials: false}
+      - uses: actions/setup-go@v5
+        with: {go-version: stable}
+      - run: |
+          set -o pipefail
+          git rev-parse HEAD
+          go test -race -v ${{ matrix.args }} 2>&1 | tee ../out.log | grep -E '^(=== RUN|--- |ok|FAIL|PASS|panic|WARNING: DATA RACE)' || { tail -150 ../out.log; exit 1; }
+          echo "pass=$(grep -c '^--- PASS' ../out.log) fail=$(grep -c '^--- FAIL' ../out.log) skip=$(grep -c '^--- SKIP' ../out.log) races=$(grep -c 'WARNING: DATA RACE' ../out.log)"
+  taken-out:
+    name: each fix taken out
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: tools, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: 8c01bb8ba4af2aba33677c06ff382daba0de2714, path: src, persist-credentials: false}
+      - uses: actions/setup-go@v5
+        with: {go-version: stable, cache-dependency-path: src/go.sum}
+      - run: |
+          mkdir out && python3 -I tools/ci/taken-out.py src out > list
+          (cd src && go test -count=1 -run '^$' .)
+          xargs -P4 -L1 bash -c 'cd out/$0 && go test -count=1 -timeout 120s -run "^$1\$" . > ../$0.log 2>&1' < list || true
+          bad=0; while read -r n t; do if grep -q '^--- FAIL' out/$n.log; then echo "caught $n by $t"; else echo "NOT CAUGHT $n by $t"; tail -20 out/$n.log; bad=1; fi; done < list; exit $bad
