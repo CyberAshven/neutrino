@@ -1,0 +1,29 @@
+name: race second
+on:
+  push:
+    branches: ['ci/race-rpa-second']
+permissions:
+  contents: read
+jobs:
+  race:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: search, args: "-count=100 -run 'TestSearchRPAPrefixes$|Range$|MinPeers$|Disagreement$|ChainMoved$|WrongFilters$|ErrorHeights$'"}
+          - {name: source, args: "-count=8 -run 'TestSearchRPAPrefixesErrorHeights$|TestChainRPASource$'"}
+          - {name: node, args: "-count=4 -run 'TestSearchRPAPrefixesBitmap$|TestSearchRPAPrefixesNode$'"}
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: e0c1cc19d4cf33a1083e5fed0cbfdb4cd985c948, persist-credentials: false}
+      - uses: actions/setup-go@v5
+        with: {go-version: stable}
+      - run: |
+          GORACE="log_path=$PWD/../race" go test -race -v ${{ matrix.args }} . > ../out.log 2>&1 && r=0 || r=1
+          grep -E '^(ok|FAIL|--- FAIL)|outside of test' ../out.log || tail -60 ../out.log
+          echo "pass=$(grep -c '^--- PASS' ../out.log) fail=$(grep -c '^--- FAIL' ../out.log) reports=$(cat ../race.* 2>/dev/null | grep -c 'DATA RACE')"
+          cat ../race.* 2>/dev/null | head -400
+          exit $r
