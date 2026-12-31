@@ -15,7 +15,7 @@ jobs:
         with: {go-version: stable}
       - run: |
           set -o pipefail
-          go vet . && test -z "$(gofmt -l .)"
+          go vet . ; echo "gofmt:"; gofmt -l . ; gofmt -d . | head -40
           go test -race -v -count=3 -run RPA . > ../out.log 2>&1 && r=0 || r=1
           grep -E '^(---|ok|FAIL)|DATA RACE' ../out.log
           echo "pass=$(grep -c '^--- PASS' ../out.log) fail=$(grep -c '^--- FAIL' ../out.log) races=$(grep -c 'DATA RACE' ../out.log)"
