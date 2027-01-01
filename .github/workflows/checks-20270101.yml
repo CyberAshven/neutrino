@@ -1,0 +1,58 @@
+name: checks 20270101
+on:
+  push:
+    branches: ['ci/20270101']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: 54 race, ref: c00e44982393d8dd9c00b20262e9f6b1cee8842a, args: "-race -count=3 -run 'Mempool|ScriptFiltersKeepTxRelay|TxGetData|BanScore' -skip '^(TestMempoolIntervalFilters|TestMempoolFetchFloorRequiresMatch|TestMempoolScriptFilterRequest)$' ."}
+          - {name: 54 race against a node, ref: c00e44982393d8dd9c00b20262e9f6b1cee8842a, args: "-race -count=1 -run '^(TestMempoolIntervalFilters|TestMempoolFetchFloorRequiresMatch|TestMempoolScriptFilterRequest)$' ."}
+          - {name: 54 full, ref: c00e44982393d8dd9c00b20262e9f6b1cee8842a, args: "-count=1 ./..."}
+          - {name: 56 full, ref: b57f9fdd6d036668466af36bd1c4b6dbb50409a6, args: "-count=1 ./..."}
+          - {name: 56 race, ref: b57f9fdd6d036668466af36bd1c4b6dbb50409a6, args: "-race -count=20 -run RPA ."}
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: "${{ matrix.ref }}", persist-credentials: false}
+      - uses: actions/setup-go@v5
+        with: {go-version: stable}
+      - run: |
+          set -o pipefail
+          git rev-parse HEAD
+          test -z "$(gofmt -l . | tee /dev/stderr)"
+          go test -v ${{ matrix.args }} 2>&1 | tee ../out.log | grep -E '^(--- |ok|FAIL|PASS|panic|WARNING: DATA RACE)' || { tail -150 ../out.log; exit 1; }
+          echo "pass=$(grep -c '^--- PASS' ../out.log) fail=$(grep -c '^--- FAIL' ../out.log) skip=$(grep -c '^--- SKIP' ../out.log) races=$(grep -c 'WARNING: DATA RACE' ../out.log) packages=$(grep -c '^ok' ../out.log)"
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [c00e44982393d8dd9c00b20262e9f6b1cee8842a, b57f9fdd6d036668466af36bd1c4b6dbb50409a6]
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: "${{ matrix.ref }}", persist-credentials: false}
+      - uses: actions/setup-go@v5
+        with: {go-version: stable}
+      - run: |
+          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
+          golangci-lint run
+  taken-out:
+    name: each part taken out
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: tools, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: c00e44982393d8dd9c00b20262e9f6b1cee8842a, path: src, persist-credentials: false}
+      - uses: actions/setup-go@v5
+        with: {go-version: stable, cache-dependency-path: src/go.sum}
+      - run: sudo mv src /src && sudo mkdir /w && sudo chown "$USER" /w && sudo chmod 777 / && bash tools/ci/taken-out-54.sh
